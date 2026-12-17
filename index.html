@@ -878,7 +878,7 @@ li { margin: 0.35rem 0; }
     addLog('(voice)', 'This phone did not speak, so I have switched back to your screen reader. Turn TalkBack back on.');
   }
 
-  function makeUtterance(text, want, onDone, onStart) {
+  function makeUtterance(text, want, onDone, onStart, onError) {
     var v = pickVoiceFor(want);
     var u = new SpeechSynthesisUtterance(text);
     u.lang = v ? v.lang : want;
@@ -887,7 +887,10 @@ li { margin: 0.35rem 0; }
     u.pitch = 1;
     u.onstart = function () { if (onStart) { onStart(); } };
     u.onend = function () { if (onStart) { onStart(); } if (onDone) { onDone(); } };
-    u.onerror = function () { if (onDone) { onDone(); } };
+    u.onerror = function (ev) {
+      if (onError) { onError(ev); }
+      if (onDone) { onDone(); }
+    };
     return u;
   }
 
@@ -901,7 +904,9 @@ li { margin: 0.35rem 0; }
 
     var want = lang || settings.lang || 'en-IN';
     var spoke = false;
+    var errored = false;
     var mark = function () { spoke = true; };
+    var noteError = function () { errored = true; };
 
     try {
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -915,18 +920,20 @@ li { margin: 0.35rem 0; }
     };
 
     /* First try, straight away, inside whatever gesture we are in. */
-    try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark)); } catch (e) {}
+    try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark, noteError)); } catch (e) { errored = true; }
 
     /* If nothing started, the voice list was probably still empty. Wait for it,
-       then try once more with a real voice before giving up. */
+       then try once more with a real voice. Only a reported error counts as
+       failure: silence on its own could just be a slow start, and turning his
+       chosen voice off for that would be worse than waiting. */
     setTimeout(function () {
       if (spoke || busyNow()) { return; }
       primeVoices(function () {
         if (spoke || busyNow()) { return; }
-        try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark)); } catch (e) {}
+        try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark, noteError)); } catch (e) { errored = true; }
         setTimeout(function () {
-          if (!spoke && !busyNow()) { speechFailed(); }
-        }, 2200);
+          if (errored && !spoke && !busyNow()) { speechFailed(); }
+        }, 2500);
       });
     }, 900);
   }
@@ -1607,7 +1614,7 @@ li { margin: 0.35rem 0; }
     if (settings.pageVoice) {
       loadVoices();
       speak('This page will speak the answers.', null, 'en-IN');
-      primeVoices(function () {});
+      primeVoices(function (ok) { if (!ok) { speechFailed(); } });
     }
   });
 
