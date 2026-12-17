@@ -1019,6 +1019,7 @@ li { margin: 0.35rem 0; }
       .then(function (res) {
         settings.city = res.place;
         writeStore(LS_SETTINGS, settings);
+        tellWorker({ saveCity: res.place });
         setStatus(res.text);
         addLog('weather', res.text);
         speak(res.text);
@@ -1076,6 +1077,7 @@ li { margin: 0.35rem 0; }
       ? fetchWeather(city, true).then(function (w) {
           settings.city = w.place;
           writeStore(LS_SETTINGS, settings);
+          tellWorker({ saveCity: w.place });
           return w.text;
         }).catch(function () { return null; })
       : Promise.resolve('');
@@ -1125,6 +1127,16 @@ li { margin: 0.35rem 0; }
   }
 
   /* ---------- the AI answer ---------- */
+
+  function tellWorker(payload) {
+    try {
+      fetch(AI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(function () {});
+    } catch (e) {}
+  }
 
   function askAI(question) {
     if (asking) { return; }
@@ -1216,6 +1228,7 @@ li { margin: 0.35rem 0; }
     } else if (r.action === 'setCity') {
       settings.city = r.city;
       writeStore(LS_SETTINGS, settings);
+      tellWorker({ saveCity: r.city });
       var cname = r.city.charAt(0).toUpperCase() + r.city.slice(1);
       answer = 'I will use ' + cname + ' for the weather and the briefing.';
     } else if (r.action === 'setTimer') {
@@ -1283,6 +1296,7 @@ li { margin: 0.35rem 0; }
   langSelect.addEventListener('change', function () {
     settings.lang = langSelect.value;
     applyLang();
+    tellWorker({ saveLang: settings.lang });
     var msg = 'Listening in ' + LANG_LABEL[settings.lang] + '.';
     setStatus(msg);
     speak(msg, null, 'en-IN');
