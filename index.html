@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b5d3b">
+<title>Voice helper</title>
+<style>
+/* Voice helper: plain, high contrast, large text, built for a phone first. */
+
+:root {
+  --ink: #10100f;
+  --paper: #fbfaf7;
+  --line: #10100f;
+  --accent: #0b5d3b;
+  --soft: #efeee9;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  font-size: 125%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Segoe UI", Roboto, Arial, sans-serif;
+  line-height: 1.55;
+}
+
+main {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1rem 0.9rem 4rem;
+}
+
+h1 {
+  font-size: 1.9rem;
+  line-height: 1.15;
+  margin: 0.5rem 0 0.6rem;
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin: 1.9rem 0 0.5rem;
+  padding-top: 0.9rem;
+  border-top: 2px solid var(--soft);
+}
+
+p { margin: 0.6rem 0; }
+
+.lead {
+  font-size: 1.05rem;
+  border-left: 6px solid var(--accent);
+  padding-left: 0.8rem;
+}
+
+.hint { color: #3c3c38; font-size: 0.95rem; }
+
+.controls { margin: 1rem 0 0.5rem; }
+
+button {
+  font: inherit;
+  font-size: 1.05rem;
+  min-height: 3rem;
+  padding: 0.7rem 1rem;
+  margin: 0 0 0.5rem;
+  width: 100%;
+  border: 3px solid var(--line);
+  border-radius: 0.6rem;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+button.big {
+  font-size: 1.35rem;
+  font-weight: 700;
+  min-height: 4rem;
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+button:active { background: var(--soft); }
+button.big:active { background: #084a2f; }
+
+:focus-visible,
+button:focus,
+a:focus,
+input:focus {
+  outline: 5px solid #b34a00;
+  outline-offset: 3px;
+}
+
+form { margin: 0.4rem 0 1rem; }
+
+label { display: block; font-weight: 700; margin-bottom: 0.25rem; }
+
+input[type="text"] {
+  font: inherit;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.7rem;
+  border: 3px solid var(--line);
+  border-radius: 0.6rem;
+  background: #fff;
+  color: var(--ink);
+}
+
+#status {
+  font-size: 1.1rem;
+  font-weight: 700;
+  background: #eef6f1;
+  border: 3px solid var(--accent);
+  border-radius: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  margin: 0.8rem 0;
+}
+
+.hearing {
+  font-style: italic;
+  color: #3c3c38;
+  min-height: 1.4rem;
+  margin: 0.2rem 0 0;
+}
+
+#openRow { margin: 0.6rem 0; }
+
+#log { padding-left: 1.3rem; margin: 0.5rem 0; }
+
+#log li {
+  margin: 0 0 0.9rem;
+  padding: 0.6rem 0.7rem;
+  background: #fff;
+  border: 2px solid var(--soft);
+  border-radius: 0.4rem;
+}
+
+#log .said { margin: 0; font-weight: 700; }
+#log .answer { margin: 0.3rem 0 0; }
+#log .link {
+  margin: 0.3rem 0 0;
+  color: #0a3f8f;
+  word-break: break-all;
+  font-size: 0.95rem;
+}
+
+ul { padding-left: 1.3rem; }
+li { margin: 0.35rem 0; }
+
+[hidden] { display: none !important; }
+
+@media (min-width: 40rem) {
+  main { padding: 1.5rem 1.25rem 4rem; }
+  h1 { font-size: 2rem; }
+  .controls { display: flex; gap: 0.6rem; }
+  .controls button { width: auto; }
+  .controls button.big { min-width: 16rem; }
+  #openRow button { width: auto; }
+}
+
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Voice helper</h1>
+
+  <p class="lead">Tap Start listening. Say one short command. The answer comes back in your screen reader's voice.</p>
+
+  <p class="controls">
+    <button id="talk" type="button" class="big">Start listening</button>
+    <button id="stop" type="button">Stop talking</button>
+  </p>
+
+  <p id="status" role="status" aria-live="polite">Ready. Tap Start listening, then say your command.</p>
+
+  <p id="openRow" hidden><button id="open" type="button">Open it</button></p>
+
+  <h2>Type a command instead</h2>
+  <form id="typed" autocomplete="off">
+    <label for="cmd">Command</label>
+    <input id="cmd" name="cmd" type="text" inputmode="text" autocapitalize="none" enterkeyhint="send">
+    <button id="send" type="submit">Send</button>
+  </form>
+
+  <h2>Who speaks the answers</h2>
+  <p id="voiceState">Your screen reader reads the answers. This page stays quiet.</p>
+  <p><button id="voiceToggle" type="button" aria-pressed="false">Your screen reader reads the answers - selected. Press to have this page speak them.</button></p>
+
+  <h2>What was said</h2>
+  <p class="hint">The newest answer is at the top. Swipe or use the arrow keys to read back.</p>
+  <ol id="log"></ol>
+
+  <h2>What it can do</h2>
+  <ul id="help">
+    <li>Time and date. Say, what is the time. Or, what is the date.</li>
+    <li>Timer. Say, timer for five minutes. Then say, how long is left. Or, cancel the timer.</li>
+    <li>Notes. Say, take a note, then the words to keep. Say, read my notes. Say, delete my notes. Say, undo.</li>
+    <li>Open a website. Say, open YouTube. Also Gmail, Google Drive, WhatsApp, Telegram, ChatGPT, Facebook, Instagram, news, NagaTools.</li>
+    <li>Search the web. Say, search for train timings.</li>
+    <li>Search YouTube. Say, play old Telugu songs on YouTube.</li>
+    <li>Weather. Say, weather in Hyderabad.</li>
+    <li>Sums. Say, 12 times 7. Or, 20 percent of 250.</li>
+    <li>Spell a word. Say, spell Hyderabad.</li>
+    <li>Repeat the last answer. Say, repeat. To stop the voice, say stop.</li>
+    <li>To hear this list again, say help.</li>
+  </ul>
+
+  <h2>Honest limits</h2>
+  <ul id="limits">
+    <li>It follows fixed commands. It cannot hold a conversation or answer general questions.</li>
+    <li>It needs an internet connection. Chrome sends your voice to Google to turn it into words.</li>
+    <li>It understands English only.</li>
+    <li>Chrome on Android, and Chrome on Windows, are what it is built for.</li>
+    <li>The microphone needs your permission once. If Chrome asks, choose Allow.</li>
+  </ul>
+
+</main>
+<script>
+/* Voice helper: command router.
+   Plain JavaScript, no dependencies, no network.
+   Works in the browser (window.VoiceRouter) and in Node (module.exports) so the
+   same logic can be tested outside the page. */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) { module.exports = api; }
+  if (root) { root.VoiceRouter = api; }
+})(typeof self !== 'undefined' ? self : null, function () {
+  'use strict';
+
+  var WORD_NUM = {
+    one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+    ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+    sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+    thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90
+  };
+
+  var MIN_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
+  var SITES = {
+    youtube: 'https://www.youtube.com/',
+    gmail: 'https://mail.google.com/',
+    'google mail': 'https://mail.google.com/',
+    google: 'https://www.google.com/',
+    drive: 'https://drive.google.com/',
+    'google drive': 'https://drive.google.com/',
+    nagatools: 'https://nagatools.net/',
+    whatsapp: 'https://web.whatsapp.com/',
+    telegram: 'https://web.telegram.org/',
+    chatgpt: 'https://chatgpt.com/',
+    facebook: 'https://www.facebook.com/',
+    instagram: 'https://www.instagram.com/',
+    news: 'https://news.google.com/'
+  };
+
+  var SITE_NAMES = {
+    youtube: 'YouTube', gmail: 'Gmail', 'google mail': 'Gmail', google: 'Google',
+    drive: 'Google Drive', 'google drive': 'Google Drive', nagatools: 'NagaTools',
+    whatsapp: 'WhatsApp', telegram: 'Telegram', chatgpt: 'ChatGPT',
+    facebook: 'Facebook', instagram: 'Instagram', news: 'Google News'
+  };
+
+  var WMO = {
+    0: 'a clear sky', 1: 'mainly clear skies', 2: 'partly cloudy skies', 3: 'cloudy skies',
+    45: 'fog', 48: 'freezing fog',
+    51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle',
+    56: 'freezing drizzle', 57: 'freezing drizzle',
+    61: 'light rain', 63: 'rain', 65: 'heavy rain',
+    66: 'freezing rain', 67: 'freezing rain',
+    71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains',
+    80: 'light rain showers', 81: 'rain showers', 82: 'heavy rain showers',
+    85: 'snow showers', 86: 'heavy snow showers',
+    95: 'a thunderstorm', 96: 'a thunderstorm with hail', 99: 'a thunderstorm with heavy hail'
+  };
+
+  function norm(raw) {
+    return String(raw == null ? '' : raw)
+      .toLowerCase()
+      .replace(/[.,!?;:"'()\[\]]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function toNum(s) {
+    s = String(s).trim();
+    if (/^\d+(\.\d+)?$/.test(s)) { return parseFloat(s); }
+    if (WORD_NUM.hasOwnProperty(s)) { return WORD_NUM[s]; }
+    return null;
+  }
+
+  function fmtDuration(sec) {
+    sec = Math.round(sec);
+    var h = Math.floor(sec / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    var s = sec % 60;
+    var parts = [];
+    if (h) { parts.push(h + (h === 1 ? ' hour' : ' hours')); }
+    if (m) { parts.push(m + (m === 1 ? ' minute' : ' minutes')); }
+    if (s && !h) { parts.push(s + (s === 1 ? ' second' : ' seconds')); }
+    if (!parts.length) { parts.push('no time at all'); }
+    return parts.join(' ');
+  }
+
+  function fmtTime(d) {
+    var h = d.getHours();
+    var m = d.getMinutes();
+    var ap = h < 12 ? 'am' : 'pm';
+    var h12 = h % 12;
+    if (h12 === 0) { h12 = 12; }
+    if (m === 0) { return h12 + ' ' + ap; }
+    return h12 + ':' + (m < 10 ? '0' + m : String(m)) + ' ' + ap;
+  }
+
+  function fmtDate(d) {
+    try {
+      return d.toLocaleDateString('en-IN', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+    } catch (e) {
+      return d.toDateString();
+    }
+  }
+
+  function parseDuration(text) {
+    var t = ' ' + text + ' ';
+    t = t.replace(/\bhalf an hour\b/g, '30 minutes')
+         .replace(/\bhalf a minute\b/g, '30 seconds')
+         .replace(/\ban hour\b/g, '1 hour')
+         .replace(/\ba minute\b/g, '1 minute')
+         .replace(/\ba second\b/g, '1 second');
+    var re = /(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty|forty|fifty|sixty|ninety)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)/g;
+    var total = 0;
+    var found = false;
+    var m;
+    while ((m = re.exec(t)) !== null) {
+      var n = toNum(m[1]);
+      if (n === null) { continue; }
+      var u = m[2];
+      if (/^h/.test(u)) { total += n * 3600; }
+      else if (/^m/.test(u)) { total += n * 60; }
+      else { total += n; }
+      found = true;
+    }
+    if (!found) {
+      var bare = t.match(/(\d+(?:\.\d+)?)/);
+      if (bare) { total = parseFloat(bare[1]) * 60; found = true; }
+    }
+    if (!found || total < 1) { return null; }
+    if (total > 86400) { return null; }
+    return Math.round(total);
+  }
+
+  function tidyNumber(n) {
+    if (!isFinite(n)) { return null; }
+    var r = Math.round(n * 10000) / 10000;
+    var s = String(r);
+    if (s.indexOf('e') !== -1) { s = r.toFixed(4); }
+    return s;
+  }
+
+  function tryMath(text) {
+    var t = ' ' + text + ' ';
+    var pct = t.match(/(\d+(?:\.\d+)?)\s*(?:percent|per cent|%)\s*of\s*(\d+(?:\.\d+)?)/);
+    if (pct) {
+      var value = (parseFloat(pct[1]) / 100) * parseFloat(pct[2]);
+      return { a: pct[1] + ' percent of ' + pct[2], result: tidyNumber(value) };
+    }
+    var s = text
+      .replace(/\bwhat is\b|\bwhat s\b|\bwhats\b|\bcalculate\b|\bhow much is\b|\bequals\b|\bis\b/g, ' ')
+      .replace(/\bplus\b|\band\b/g, '+')
+      .replace(/\bminus\b|\btake away\b/g, '-')
+      .replace(/\bmultiplied by\b|\btimes\b|\binto\b|\bx\b/g, '*')
+      .replace(/\bdivided by\b|\bdivide by\b|\bover\b/g, '/')
+      .replace(/\s+/g, ' ')
+      .trim();
+    var m = s.match(/^(-?\d+(?:\.\d+)?)\s*([+\-*\/])\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) { return null; }
+    var a = parseFloat(m[1]);
+    var b = parseFloat(m[3]);
+    var out;
+    if (m[2] === '+') { out = a + b; }
+    else if (m[2] === '-') { out = a - b; }
+    else if (m[2] === '*') { out = a * b; }
+    else {
+      if (b === 0) { return { a: m[1] + ' divided by ' + m[3], result: null }; }
+      out = a / b;
+    }
+    return { a: m[1] + ' ' + m[2] + ' ' + m[3], result: tidyNumber(out) };
+  }
+
+  function weatherText(place, tempC, code, humidity) {
+    var desc = WMO[code] || 'unsettled weather';
+    var s = 'In ' + place + ', it is ' + Math.round(tempC) + ' degrees Celsius, with ' + desc + '.';
+    if (typeof humidity === 'number' && isFinite(humidity)) {
+      s += ' Humidity is ' + Math.round(humidity) + ' percent.';
+    }
+    return s;
+  }
+
+  function helpText() {
+    return 'Here is what I can do. Tell the time, or the date. ' +
+      'Set a timer, for example, timer for five minutes. ' +
+      'Save a note, read my notes, delete my notes, or say undo. ' +
+      'Open a website, for example, open YouTube. ' +
+      'Search the web, for example, search for train timings. ' +
+      'Search YouTube, for example, play old Telugu songs on YouTube. ' +
+      'Tell the weather, for example, weather in Hyderabad. ' +
+      'Do simple sums, for example, 12 times 7, or 20 percent of 250. ' +
+      'Spell a word. Repeat what I said. Or say stop.';
+  }
+
+  /* handle(text, state) -> { speech, action, link, ... }
+     state: { notes: [], city: '', timerSeconds: number|null }
+     action: none | stop | setTimer | timerStatus | addNote | readNotes |
+             clearNotes | undoNotes | setCity | weather | openLink */
+  function handle(raw, state) {
+    state = state || {};
+    var notes = Array.isArray(state.notes) ? state.notes : [];
+    var text = norm(raw);
+
+    if (!text) {
+      return { speech: 'I did not catch that. Press Space and say it again.' };
+    }
+
+    /* stop talking */
+    if (/^(stop|stop talking|stop speaking|quiet|be quiet|hush|shut up|silence|enough)$/.test(text)) {
+      return { action: 'stop', speech: 'Stopped.' };
+    }
+
+    /* cancel the timer */
+    if (/^(cancel|stop|clear|delete|remove) (the |my )?(timer|alarm|countdown)$/.test(text)) {
+      return { action: 'cancelTimer', speech: 'Timer cancelled.' };
+    }
+
+    /* delete notes */
+    if (/^(clear|delete|remove|erase) (my |all |the )?notes$/.test(text) ||
+        /^(clear|delete|remove|erase) (my |all |the )?notes (please|now)$/.test(text)) {
+      if (!notes.length) { return { speech: 'You have no notes to delete.' }; }
+      return { action: 'clearNotes', speech: 'Deleted ' + notes.length + ' ' + (notes.length === 1 ? 'note' : 'notes') + '. Say undo if you want them back.' };
+    }
+
+    /* undo */
+    if (/^(undo|undo that|bring them back|restore)$/.test(text)) {
+      return { action: 'undoNotes' };
+    }
+
+    /* read notes */
+    if (/^(read|read out|open|show|tell me|what are|whats|what is).*(notes?)$/.test(text) ||
+        /^(my notes|notes)$/.test(text)) {
+      if (!notes.length) { return { speech: 'You have no notes yet. Say, take a note, then say what you want to keep.' }; }
+      var last = notes.slice(-3);
+      var out = 'You have ' + notes.length + ' ' + (notes.length === 1 ? 'note' : 'notes') + '. ';
+      if (notes.length > 3) { out += 'Here are the last three. '; }
+      for (var i = 0; i < last.length; i++) {
+        out += 'Note ' + (notes.length - last.length + i + 1) + '. ' + last[i].text + '. ';
+      }
+      return { speech: out.trim() };
+    }
+
+    /* save a note */
+    var noteMatch = text.match(/^(?:take a note|make a note|note down|write down|remember this|remember|note)(?: that| this)?\s+(.+)$/);
+    if (noteMatch && noteMatch[1] && !/^(the |a )?(timer|weather|time)\b/.test(noteMatch[1])) {
+      var body = String(noteMatch[1]).trim();
+      if (body.length > 400) { body = body.slice(0, 400) + ' and so on'; }
+      return { action: 'addNote', note: body, speech: 'Note saved. That is note ' + (notes.length + 1) + '.' };
+    }
+
+    /* how long is left */
+    if (/(how (much|long)|what).*(left|remaining)/.test(text) ||
+        /^(time left|timer left|timer status|check the timer)$/.test(text)) {
+      return { action: 'timerStatus' };
+    }
+
+    /* set a timer */
+    var timerMatch = text.match(/^(?:set |start |put )?(?:a |an )?(?:timer|alarm|countdown)(?: for)?\s+(.+)$/) ||
+                     text.match(/^(?:remind me|wake me|alert me|tell me) in\s+(.+)$/);
+    if (timerMatch) {
+      var secs = parseDuration(timerMatch[1]);
+      if (secs) {
+        return { action: 'setTimer', seconds: secs, speech: 'Timer set for ' + fmtDuration(secs) + '.' };
+      }
+      return { speech: 'I did not get the time. Say, timer for five minutes.' };
+    }
+
+    /* help */
+    if (/^(help|commands|what can you do|what can i say|what do you do)$/.test(text)) {
+      return { speech: helpText() };
+    }
+
+    /* repeat */
+    if (/^(repeat|repeat that|say that again|say it again|again|what did you say)$/.test(text)) {
+      return { action: 'repeat' };
+    }
+
+    /* weather */
+    var weatherMatch = text.match(/(?:what is |what s |whats |tell me )?(?:the )?(?:weather|temperature|forecast)(?: like)?(?: today| now)?(?: in ([a-z ]+))?$/);
+    if (/(^| )weather( |$)|temperature|forecast/.test(text) && !/^open /.test(text)) {
+      var city = weatherMatch && weatherMatch[1] ? weatherMatch[1].trim() : '';
+      city = city.replace(/^(the )?city of /, '');
+      return { action: 'weather', city: city || state.city || '' };
+    }
+
+    /* sums */
+    var math = tryMath(text);
+    if (math) {
+      if (math.result === null) {
+        return { speech: 'I cannot divide by zero.' };
+      }
+      var words = math.a.replace(/\*/g, ' times ').replace(/\//g, ' divided by ').replace(/\s+/g, ' ').trim();
+      return { speech: words + ' is ' + math.result + '.' };
+    }
+
+    /* spell */
+    var spellMatch = text.match(/^spell (?:the word )?(.+)$/);
+    if (spellMatch) {
+      var word = spellMatch[1].trim();
+      return { speech: word.toUpperCase().split('').join(', ') + '.' };
+    }
+
+    /* youtube search */
+    var yt = text.match(/^(?:play|search youtube for|find on youtube|youtube search|youtube)\s+(.+)$/);
+    if (yt) {
+      var q = yt[1].replace(/\s+on youtube$/, '').trim();
+      return {
+        action: 'openLink',
+        link: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q),
+        speech: 'YouTube search for ' + q + ' is ready. The Open it button is below the answer.'
+      };
+    }
+
+    /* web search */
+    var search = text.match(/^(?:search for|search|google|look up|find)\s+(.+)$/);
+    if (search) {
+      var qq = search[1].trim();
+      return {
+        action: 'openLink',
+        link: 'https://www.google.com/search?q=' + encodeURIComponent(qq),
+        speech: 'Web search for ' + qq + ' is ready. The Open it button is below the answer.'
+      };
+    }
+
+    /* open a website */
+    var openMatch = text.match(/^(?:open|go to|launch|take me to)\s+(.+)$/);
+    if (openMatch) {
+      var name = openMatch[1].trim().replace(/^(the )/, '');
+      var url = SITES[name];
+      if (!url && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name)) { url = 'https://' + name + '/'; }
+      if (url) {
+        var label = SITE_NAMES[name] || name;
+        return { action: 'openLink', link: url, speech: label + ' is ready. The Open it button is below the answer.' };
+      }
+      return { speech: 'I do not have a link for ' + name + '. Say, search for ' + name + ', instead.' };
+    }
+
+    /* time */
+    if (/(what.*(time|clock)|time is it|tell me the time|^time$|^the time$)/.test(text) &&
+        !/(left|remaining)/.test(text)) {
+      return { action: 'time' };
+    }
+
+    /* date */
+    if (/(what.*(date|day)|date is it|what day|todays date|which day|what is today)/.test(text)) {
+      return { action: 'date' };
+    }
+
+    /* about */
+    if (/(who are you|what are you|your name|are you real|are you a robot|are you an ai)/.test(text)) {
+      return { speech: 'I am a small voice helper on a web page. I follow fixed commands, so I am not a talking AI. Say help to hear what I can do.' };
+    }
+
+    /* greetings and thanks */
+    if (/^(thanks|thank you|thank you so much|thanks a lot)$/.test(text)) {
+      return { speech: 'You are welcome.' };
+    }
+    if (/^(hi|hello|hey|namaste|good morning|good afternoon|good evening)$/.test(text)) {
+      return { speech: 'Hello. Press Space and tell me what you need, or say help.' };
+    }
+
+    return {
+      speech: 'I do not know that one yet. Say help to hear what I can do.'
+    };
+  }
+
+  return {
+    handle: handle,
+    norm: norm,
+    parseDuration: parseDuration,
+    fmtDuration: fmtDuration,
+    fmtTime: fmtTime,
+    fmtDate: fmtDate,
+    weatherText: weatherText,
+    helpText: helpText,
+    SITES: SITES
+  };
+});
+
+</script>
+<script>
+/* Voice helper: page behaviour. Plain JavaScript, no dependencies. */
+(function () {
+  'use strict';
+
+  var R = window.VoiceRouter;
+  if (!R) { return; }
+
+  function el(id) { return document.getElementById(id); }
+
+  var statusEl = el('status');
+  var logEl = el('log');
+  var talkBtn = el('talk');
+  var stopBtn = el('stop');
+  var openRow = el('openRow');
+  var openBtn = el('open');
+  var voiceToggle = el('voiceToggle');
+  var voiceState = el('voiceState');
+  var form = el('typed');
+  var input = el('cmd');
+
+  var LS_SETTINGS = 'voiceHelper.settings.v1';
+  var LS_NOTES = 'voiceHelper.notes.v1';
+
+  function readStore(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+  }
+  function writeStore(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+
+  /* The page stays quiet unless the user asks it to speak. One voice at a time. */
+  var settings = readStore(LS_SETTINGS, { pageVoice: false, city: '' });
+  if (typeof settings.pageVoice !== 'boolean') { settings.pageVoice = false; }
+  var notes = readStore(LS_NOTES, []);
+  if (!Array.isArray(notes)) { notes = []; }
+
+  var lastCleared = null;
+  var lastSpoken = '';
+  var timer = null;
+  var pendingLink = '';
+
+  /* A line for words as they are being heard. Kept out of the live region so a
+     screen reader does not announce every half-formed word. */
+  var hearing = document.createElement('p');
+  hearing.id = 'hearing';
+  hearing.className = 'hearing';
+  hearing.setAttribute('aria-live', 'off');
+  statusEl.parentNode.insertBefore(hearing, statusEl.nextSibling);
+
+  /* ---------- speech out ---------- */
+
+  var voices = [];
+  function loadVoices() {
+    try { voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : []; }
+    catch (e) { voices = []; }
+  }
+  if ('speechSynthesis' in window) {
+    loadVoices();
+    try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
+  }
+  function pickVoice() {
+    if (!voices.length) { loadVoices(); }
+    var prefer = ['en-IN', 'en-GB', 'en-US', 'en'];
+    for (var p = 0; p < prefer.length; p++) {
+      for (var i = 0; i < voices.length; i++) {
+        var lang = (voices[i].lang || '').toLowerCase();
+        if (lang.indexOf(prefer[p].toLowerCase()) === 0) { return voices[i]; }
+      }
+    }
+    return voices[0] || null;
+  }
+
+  function speak(text, onDone) {
+    if (text) { lastSpoken = text; }
+    if (!text || !settings.pageVoice || !('speechSynthesis' in window)) {
+      if (onDone) { onDone(); }
+      return;
+    }
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-IN';
+    u.rate = 1;
+    u.pitch = 1;
+    var v = pickVoice();
+    if (v) { u.voice = v; }
+    u.onend = function () { if (onDone) { onDone(); } };
+    u.onerror = function () { if (onDone) { onDone(); } };
+    try { window.speechSynthesis.speak(u); }
+    catch (e) {}
+  }
+
+  function stopSpeech() {
+    try {
+      if ('speechSynthesis' in window) { window.speechSynthesis.cancel(); }
+    } catch (e) {}
+  }
+
+  /* ---------- short tones ---------- */
+  /* Two tones mark the microphone opening and closing. The page never speaks
+     while the microphone is open, so it cannot hear itself. */
+  var audioCtx = null;
+  function beep(freq, ms) {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) { return; }
+      if (!audioCtx) { audioCtx = new Ctx(); }
+      if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      var now = audioCtx.currentTime;
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + ms / 1000);
+      osc.start(now);
+      osc.stop(now + ms / 1000 + 0.02);
+    } catch (e) {}
+  }
+
+  /* ---------- keep the screen awake while listening ---------- */
+
+  var wakeLock = null;
+  function holdScreen() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        navigator.wakeLock.request('screen').then(function (lock) {
+          wakeLock = lock;
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+  function releaseScreen() {
+    try {
+      if (wakeLock) { wakeLock.release(); wakeLock = null; }
+    } catch (e) {}
+  }
+
+  /* ---------- live region ---------- */
+
+  function setLive() {
+    var live = !settings.pageVoice && !listening;
+    statusEl.setAttribute('aria-live', live ? 'polite' : 'off');
+  }
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+
+  /* ---------- the list of what was said ---------- */
+
+  function addLog(youSaid, answer, link) {
+    var li = document.createElement('li');
+    var p1 = document.createElement('p');
+    p1.className = 'said';
+    p1.textContent = 'You said: ' + youSaid;
+    li.appendChild(p1);
+    if (answer) {
+      var p2 = document.createElement('p');
+      p2.className = 'answer';
+      p2.textContent = 'Answer: ' + answer;
+      li.appendChild(p2);
+    }
+    if (link) {
+      var p3 = document.createElement('p');
+      p3.className = 'link';
+      p3.textContent = link;
+      li.appendChild(p3);
+    }
+    logEl.insertBefore(li, logEl.firstChild);
+    while (logEl.children.length > 10) { logEl.removeChild(logEl.lastChild); }
+    return li;
+  }
+
+  function setPendingLink(link) {
+    pendingLink = link || '';
+    if (pendingLink) {
+      openRow.hidden = false;
+      openBtn.setAttribute('aria-label', 'Open it: ' + pendingLink);
+    } else {
+      openRow.hidden = true;
+      openBtn.removeAttribute('aria-label');
+    }
+  }
+
+  /* ---------- speech in ---------- */
+
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null;
+  var listening = false;
+  var finalText = '';
+  var errCode = '';
+  var quietTimer = null;
+
+  function errorText(code) {
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      return 'Chrome is blocking the microphone for this page. Allow the microphone for this site in Chrome, then tap Start listening again.';
+    }
+    if (code === 'network') {
+      return 'The speech service could not be reached. Check the internet connection, then try again.';
+    }
+    if (code === 'audio-capture') {
+      return 'I could not find a microphone. Check that one is connected and turned on.';
+    }
+    if (code === 'no-speech') {
+      return 'I did not hear anything. Tap Start listening and speak.';
+    }
+    if (code === 'aborted') { return ''; }
+    return 'Listening failed. The error was ' + code + '. Tap Start listening to try again.';
+  }
+
+  function startListening() {
+    if (!SR) {
+      var none = 'This browser cannot listen. Use Chrome, or type your command below.';
+      setStatus(none);
+      speak(none);
+      addLog('(microphone)', none);
+      return;
+    }
+    if (listening) { return; }
+    stopSpeech();
+    finalText = '';
+    errCode = '';
+    try { rec = new SR(); }
+    catch (e) {
+      var bad = 'I could not start listening. Tap Start listening to try again.';
+      setStatus(bad);
+      speak(bad);
+      return;
+    }
+    rec.lang = 'en-IN';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+
+    rec.onresult = function (ev) {
+      var interim = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) { finalText += t; }
+        else { interim += t; }
+      }
+      if (interim) { hearing.textContent = 'Hearing: ' + interim; }
+      if (finalText) { try { rec.stop(); } catch (e) {} }
+    };
+    rec.onerror = function (ev) { errCode = (ev && ev.error) || 'unknown'; };
+    rec.onend = function () {
+      listening = false;
+      if (quietTimer) { clearTimeout(quietTimer); quietTimer = null; }
+      releaseScreen();
+      hearing.textContent = '';
+      setLive();
+      beep(440, 90);
+      var said = finalText.trim();
+      finalText = '';
+      if (said) { respond(said); return; }
+      if (errCode) {
+        var msg = errorText(errCode);
+        if (msg) {
+          setStatus(msg);
+          speak(msg);
+          addLog('(microphone)', msg);
+        }
+        return;
+      }
+      var quiet = 'I did not hear anything. Tap Start listening and speak.';
+      setStatus(quiet);
+      speak(quiet);
+      addLog('(microphone)', quiet);
+    };
+
+    listening = true;
+    setLive();
+    hearing.textContent = 'Listening. Speak now.';
+    setStatus('Listening. Speak now.');
+    holdScreen();
+    beep(660, 90);
+    try { rec.start(); }
+    catch (e) {
+      listening = false;
+      releaseScreen();
+      setLive();
+      var again = 'I could not start listening. Tap Start listening to try again.';
+      setStatus(again);
+      speak(again);
+      return;
+    }
+    quietTimer = setTimeout(function () {
+      if (listening) { try { rec.stop(); } catch (e) {} }
+    }, 9000);
+  }
+
+  function stopListening() {
+    if (!listening || !rec) { return; }
+    try { rec.stop(); } catch (e) {}
+  }
+
+  /* ---------- timer ---------- */
+
+  function startTimer(seconds) {
+    clearTimer();
+    timer = { end: Date.now() + seconds * 1000, seconds: seconds, id: null };
+    timer.id = setTimeout(fireTimer, seconds * 1000);
+  }
+
+  function clearTimer() {
+    if (timer && timer.id) { clearTimeout(timer.id); }
+    timer = null;
+  }
+
+  function fireTimer() {
+    var label = timer ? R.fmtDuration(timer.seconds) : '';
+    timer = null;
+    var msg = label ? 'Your ' + label + ' timer is done.' : 'Your timer is done.';
+    setStatus(msg);
+    addLog('(timer)', msg);
+    speak(msg);
+    setTimeout(function () {
+      if (!listening) { speak('Timer done.'); }
+    }, 6000);
+  }
+
+  function timerAnswer() {
+    if (!timer) { return 'No timer is running.'; }
+    var left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
+    if (left <= 0) { return 'The timer has just finished.'; }
+    return 'About ' + R.fmtDuration(left) + ' left.';
+  }
+
+  /* ---------- weather ---------- */
+
+  function weather(city) {
+    if (!city) {
+      var ask = 'Which city? Say, weather in Hyderabad.';
+      setStatus(ask);
+      speak(ask);
+      addLog('weather', ask);
+      return;
+    }
+    setStatus('Looking up the weather in ' + city + '.');
+    var geo = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(city);
+    fetch(geo)
+      .then(function (r) { return r.json(); })
+      .then(function (g) {
+        var p = g && g.results && g.results[0];
+        if (!p) { throw new Error('no such city'); }
+        var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + p.latitude +
+          '&longitude=' + p.longitude +
+          '&current=temperature_2m,relative_humidity_2m,weather_code&timezone=auto';
+        return fetch(url)
+          .then(function (r) { return r.json(); })
+          .then(function (w) { return { p: p, w: w }; });
+      })
+      .then(function (res) {
+        var c = res.w && res.w.current;
+        if (!c) { throw new Error('no weather'); }
+        var text = R.weatherText(res.p.name, c.temperature_2m, c.weather_code, c.relative_humidity_2m);
+        settings.city = res.p.name;
+        writeStore(LS_SETTINGS, settings);
+        setStatus(text);
+        addLog('weather', text);
+        speak(text);
+      })
+      .catch(function () {
+        var fail = 'I could not get the weather for ' + city + '. Check the internet connection, or try another city name.';
+        setStatus(fail);
+        addLog('weather', fail);
+        speak(fail);
+      });
+  }
+
+  /* ---------- the router in action ---------- */
+
+  function respond(text) {
+    var state = {
+      notes: notes,
+      city: settings.city || '',
+      timerSeconds: timer ? Math.max(0, Math.round((timer.end - Date.now()) / 1000)) : null
+    };
+    var r = R.handle(text, state);
+    var answer = r.speech || '';
+    var link = '';
+
+    if (r.action === 'stop') {
+      stopSpeech();
+      stopListening();
+    } else if (r.action === 'setTimer') {
+      startTimer(r.seconds);
+    } else if (r.action === 'cancelTimer') {
+      clearTimer();
+    } else if (r.action === 'timerStatus') {
+      answer = timerAnswer();
+    } else if (r.action === 'addNote') {
+      notes.push({ t: Date.now(), text: r.note });
+      writeStore(LS_NOTES, notes);
+    } else if (r.action === 'clearNotes') {
+      lastCleared = notes.slice();
+      notes = [];
+      writeStore(LS_NOTES, notes);
+    } else if (r.action === 'undoNotes') {
+      if (lastCleared && lastCleared.length) {
+        notes = lastCleared;
+        lastCleared = null;
+        writeStore(LS_NOTES, notes);
+        answer = 'Restored ' + notes.length + ' ' + (notes.length === 1 ? 'note' : 'notes') + '.';
+      } else {
+        answer = 'There is nothing to undo.';
+      }
+    } else if (r.action === 'repeat') {
+      answer = lastSpoken || 'I have not said anything yet.';
+    } else if (r.action === 'time') {
+      answer = 'It is ' + R.fmtTime(new Date()) + '.';
+    } else if (r.action === 'date') {
+      answer = 'Today is ' + R.fmtDate(new Date()) + '.';
+    } else if (r.action === 'openLink') {
+      link = r.link;
+    } else if (r.action === 'weather') {
+      weather(r.city);
+      return;
+    }
+
+    setPendingLink(link);
+    setStatus(answer);
+    addLog(text, answer, link);
+    speak(answer);
+  }
+
+  /* ---------- controls ---------- */
+
+  function applyVoiceMode() {
+    voiceToggle.setAttribute('aria-pressed', settings.pageVoice ? 'true' : 'false');
+    voiceState.textContent = settings.pageVoice
+      ? 'This page speaks the answers. Silence your screen reader for this page while you use it.'
+      : 'Your screen reader reads the answers. This page stays quiet.';
+    voiceToggle.textContent = settings.pageVoice
+      ? 'This page speaks the answers - selected. Press to let your screen reader read them.'
+      : 'Your screen reader reads the answers - selected. Press to have this page speak them.';
+    setLive();
+    writeStore(LS_SETTINGS, settings);
+  }
+
+  talkBtn.addEventListener('click', function () {
+    if (listening) { stopListening(); } else { startListening(); }
+  });
+
+  stopBtn.addEventListener('click', function () {
+    stopSpeech();
+    stopListening();
+    setStatus('Stopped.');
+  });
+
+  openBtn.addEventListener('click', function () {
+    if (!pendingLink) { return; }
+    window.open(pendingLink, '_blank', 'noopener');
+  });
+
+  voiceToggle.addEventListener('click', function () {
+    settings.pageVoice = !settings.pageVoice;
+    if (!settings.pageVoice) { stopSpeech(); }
+    applyVoiceMode();
+    if (settings.pageVoice) { speak('This page will speak the answers.'); }
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = input.value.trim();
+    if (!text) { return; }
+    input.value = '';
+    respond(text);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === 'Esc') {
+      stopSpeech();
+      stopListening();
+      setStatus('Stopped.');
+      e.preventDefault();
+      return;
+    }
+    var t = e.target || {};
+    var tag = (t.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { return; }
+    if (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+      if (listening) { stopListening(); } else { startListening(); }
+    }
+  });
+
+  /* ---------- start ---------- */
+
+  applyVoiceMode();
+  if (!window.isSecureContext) {
+    setStatus('This page is not on a secure address, so the microphone will not work here.');
+  } else if (!SR) {
+    setStatus('This browser cannot listen. Use Chrome, or type your command below.');
+  } else {
+    setStatus('Ready. Tap Start listening, then say your command.');
+  }
+})();
+
+</script>
+</body>
+</html>
