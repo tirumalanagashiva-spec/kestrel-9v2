@@ -529,6 +529,25 @@ li { margin: 0.35rem 0; }
     return { at: dd.getTime(), text: textAt || 'reminder', spokenAt: spokenWhen(dd) };
   }
 
+  /* Time and date are answered here, always. The model is never asked. */
+  function isTimeQuestion(t) {
+    if (/\btimers?\b|\balarms?\b|\bcountdown\b/.test(t)) { return false; }
+    if (/(left|remaining|how long)/.test(t)) { return false; }
+    if (/\b(train|flight|bus|movie|shop|store|market|office|bank|schedule|departure|arrival)\b/.test(t)) { return false; }
+    if (/\b(what time|the time|current time|time now|time is it|time please|clock)\b/.test(t)) { return true; }
+    var words = t.split(' ').filter(Boolean).length;
+    if (words <= 4 && /\b(time|clock)\b/.test(t)) { return true; }
+    return false;
+  }
+
+  function isDateQuestion(t) {
+    if (/\b(train|flight|bus|movie|exam|meeting|birthday|appointment|holiday|festival)\b/.test(t)) { return false; }
+    if (/\b(what is today|what s today|what day|which day|the date|todays date|today s date|current date|date today|date is it|what is the date)\b/.test(t)) { return true; }
+    var words = t.split(' ').filter(Boolean).length;
+    if (words <= 4 && /\b(date|day)\b/.test(t)) { return true; }
+    return false;
+  }
+
   function handle(raw, state) {
     state = state || {};
     var notes = Array.isArray(state.notes) ? state.notes : [];
@@ -681,16 +700,9 @@ li { margin: 0.35rem 0; }
       return { speech: 'I do not have a link for ' + name + '. Say, search for ' + name + ', instead.' };
     }
 
-    /* time */
-    if (/(what.*(time|clock)|time is it|tell me the time|^time$|^the time$)/.test(text) &&
-        !/(left|remaining)/.test(text)) {
-      return { action: 'time' };
-    }
-
-    /* date */
-    if (/(what.*(date|day)|date is it|what day|todays date|which day|what is today)/.test(text)) {
-      return { action: 'date' };
-    }
+    /* time and date: answered locally, never by the model */
+    if (isTimeQuestion(text)) { return { action: 'time' }; }
+    if (isDateQuestion(text)) { return { action: 'date' }; }
 
     /* the briefing */
     if (/(morning briefing|daily briefing|^briefing$|^my briefing$|^the briefing$|start my day|brief me)/.test(text)) {
