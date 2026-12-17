@@ -214,6 +214,8 @@ li { margin: 0.35rem 0; }
     <li>Timer. Say, timer for five minutes. Then say, how long is left. Or, cancel the timer.</li>
     <li>Notes. Say, take a note, then the words to keep. Say, read my notes. Say, delete my notes. Say, undo.</li>
     <li>Open a website. Say, open YouTube. Also Gmail, Google Drive, WhatsApp, Telegram, ChatGPT, Facebook, Instagram, news, NagaTools.</li>
+    <li>Morning briefing. Say, morning briefing. It reads the time, the date, the weather in your city, and two headlines in one go. Tell it your city once: say, my city is Hyderabad.</li>
+    <li>Headlines on their own. Say, what is the news.</li>
     <li>Ask a question. Say, what is a solar eclipse. Or, explain photosynthesis. It answers in its own words.</li>
     <li>Play a song. Say, play old Telugu songs. It opens a YouTube search for that, and the Open it button is below the answer.</li>
     <li>Search the web. Say, search for train timings.</li>
@@ -420,10 +422,13 @@ li { margin: 0.35rem 0; }
     return 'Here is what I can do. Tell the time, or the date. ' +
       'Set a timer, for example, timer for five minutes. ' +
       'Save a note, read my notes, delete my notes, or say undo. ' +
+      'Give you a morning briefing: the time, the date, the weather and two headlines. ' +
+      'Read the headlines: say, what is the news. ' +
       'Open a website, for example, open YouTube. ' +
       'Search the web, for example, search for train timings. ' +
-      'Search YouTube, for example, play old Telugu songs on YouTube. ' +
+      'Play a song: say, play old Telugu songs, and press Open it. ' +
       'Tell the weather, for example, weather in Mumbai. ' +
+      'Answer a question, for example, what is a solar eclipse. ' +
       'Do simple sums, for example, 12 times 7, or 20 percent of 250. ' +
       'Spell a word. Repeat what I said. Or say stop.';
   }
@@ -580,6 +585,22 @@ li { margin: 0.35rem 0; }
     /* date */
     if (/(what.*(date|day)|date is it|what day|todays date|which day|what is today)/.test(text)) {
       return { action: 'date' };
+    }
+
+    /* the briefing */
+    if (/(morning briefing|daily briefing|^briefing$|^my briefing$|^the briefing$|start my day|brief me)/.test(text)) {
+      return { action: 'briefing' };
+    }
+
+    /* headlines */
+    if (/(^news$|^the news$|headlines|what.*the news|tell me the news|latest news)/.test(text)) {
+      return { action: 'news' };
+    }
+
+    /* remember the city for the briefing */
+    var citySet = text.match(/^(?:my city is|i live in|my city)\s+(.+)$/);
+    if (citySet) {
+      return { action: 'setCity', city: citySet[1].trim() };
     }
 
     /* about */
@@ -960,17 +981,9 @@ li { margin: 0.35rem 0; }
 
   /* ---------- weather ---------- */
 
-  function weather(city) {
-    if (!city) {
-      var ask = 'Which city? Say, weather in Mumbai.';
-      setStatus(ask);
-      speak(ask);
-      addLog('weather', ask);
-      return;
-    }
-    setStatus('Looking up the weather in ' + city + '.');
+  function fetchWeather(city, short) {
     var geo = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(city);
-    fetch(geo)
+    return fetch(geo)
       .then(function (r) { return r.json(); })
       .then(function (g) {
         var p = g && g.results && g.results[0];
@@ -980,17 +993,35 @@ li { margin: 0.35rem 0; }
           '&current=temperature_2m,relative_humidity_2m,weather_code&timezone=auto';
         return fetch(url)
           .then(function (r) { return r.json(); })
-          .then(function (w) { return { p: p, w: w }; });
-      })
+          .then(function (w) {
+            var c = w && w.current;
+            if (!c) { throw new Error('no weather'); }
+            return {
+              place: p.name,
+              text: short
+                ? R.weatherText(p.name, c.temperature_2m, c.weather_code)
+                : R.weatherText(p.name, c.temperature_2m, c.weather_code, c.relative_humidity_2m)
+            };
+          });
+      });
+  }
+
+  function weather(city) {
+    if (!city) {
+      var ask = 'Which city? Say, weather in Mumbai.';
+      setStatus(ask);
+      speak(ask);
+      addLog('weather', ask);
+      return;
+    }
+    setStatus('Looking up the weather in ' + city + '.');
+    fetchWeather(city, false)
       .then(function (res) {
-        var c = res.w && res.w.current;
-        if (!c) { throw new Error('no weather'); }
-        var text = R.weatherText(res.p.name, c.temperature_2m, c.weather_code, c.relative_humidity_2m);
-        settings.city = res.p.name;
+        settings.city = res.place;
         writeStore(LS_SETTINGS, settings);
-        setStatus(text);
-        addLog('weather', text);
-        speak(text);
+        setStatus(res.text);
+        addLog('weather', res.text);
+        speak(res.text);
       })
       .catch(function () {
         var fail = 'I could not get the weather for ' + city + '. Check the internet connection, or try another city name.';
@@ -998,6 +1029,99 @@ li { margin: 0.35rem 0; }
         addLog('weather', fail);
         speak(fail);
       });
+  }
+
+  /* ---------- headlines ---------- */
+
+  function getHeadlines() {
+    return fetch(AI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ news: true, lang: settings.lang })
+    })
+      .then(function (r) {
+        if (!r.ok) { throw new Error('news ' + r.status); }
+        return r.json();
+      })
+      .then(function (d) {
+        var list = (d && d.headlines) || [];
+        if (!list.length) { throw new Error('no headlines'); }
+        return list.slice(0, 2);
+      });
+  }
+
+  function tidyHeadline(h) {
+    var s = String(h || '').replace(/\s+/g, ' ').trim();
+    while (s.charAt(s.length - 1) === '.') { s = s.slice(0, -1); }
+    return s;
+  }
+
+  /* ---------- the briefing ---------- */
+
+  function sayChain(label, parts) {
+    var text = parts.join(' ');
+    setStatus(text);
+    addLog(label, text);
+    speak(text, null, 'en-IN');
+  }
+
+  function morningBriefing() {
+    setStatus('Getting your briefing.');
+    var now = new Date();
+    var head = (now.getHours() < 12 ? 'Good morning. ' : 'Here is your briefing. ') +
+      'It is ' + R.fmtTime(now) + ' on ' + R.fmtDate(now) + '.';
+
+    var city = settings.city || '';
+    var weatherP = city
+      ? fetchWeather(city, true).then(function (w) {
+          settings.city = w.place;
+          writeStore(LS_SETTINGS, settings);
+          return w.text;
+        }).catch(function () { return null; })
+      : Promise.resolve('');
+
+    var newsP = getHeadlines().catch(function () { return null; });
+
+    var finished = false;
+    var guard = setTimeout(function () {
+      if (finished) { return; }
+      finished = true;
+      sayChain('morning briefing', [head, 'The rest of the briefing is taking too long to come back.']);
+    }, 25000);
+
+    Promise.all([weatherP, newsP]).then(function (res) {
+      if (finished) { return; }
+      finished = true;
+      clearTimeout(guard);
+
+      var parts = [head];
+      var w = res[0];
+      var h = res[1];
+
+      if (w) { parts.push(w); }
+      else if (!city) { parts.push('I do not know your city yet. Say, my city is Hyderabad, and I will remember it.'); }
+      else { parts.push('The weather did not come back.'); }
+
+      if (h && h.length) {
+        parts.push(h.length === 1 ? 'One headline.' : 'Two headlines.');
+        for (var i = 0; i < h.length; i++) { parts.push(tidyHeadline(h[i]) + '.'); }
+      } else {
+        parts.push('The headlines did not come back.');
+      }
+
+      sayChain('morning briefing', parts);
+    });
+  }
+
+  function newsOnly() {
+    setStatus('Getting the headlines.');
+    getHeadlines().then(function (h) {
+      var parts = [h.length === 1 ? 'One headline.' : 'Two headlines.'];
+      for (var i = 0; i < h.length; i++) { parts.push(tidyHeadline(h[i]) + '.'); }
+      sayChain('news', parts);
+    }).catch(function () {
+      sayChain('news', ['The headlines did not come back.']);
+    });
   }
 
   /* ---------- the AI answer ---------- */
@@ -1081,6 +1205,19 @@ li { margin: 0.35rem 0; }
       setPendingLink('');
       askAI(r.question || text);
       return;
+    } else if (r.action === 'briefing') {
+      setPendingLink('');
+      morningBriefing();
+      return;
+    } else if (r.action === 'news') {
+      setPendingLink('');
+      newsOnly();
+      return;
+    } else if (r.action === 'setCity') {
+      settings.city = r.city;
+      writeStore(LS_SETTINGS, settings);
+      var cname = r.city.charAt(0).toUpperCase() + r.city.slice(1);
+      answer = 'I will use ' + cname + ' for the weather and the briefing.';
     } else if (r.action === 'setTimer') {
       startTimer(r.seconds);
     } else if (r.action === 'cancelTimer') {
