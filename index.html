@@ -101,7 +101,8 @@ form { margin: 0.4rem 0 1rem; }
 
 label { display: block; font-weight: 700; margin-bottom: 0.25rem; }
 
-input[type="text"] {
+input[type="text"],
+select {
   font: inherit;
   width: 100%;
   min-height: 3rem;
@@ -171,7 +172,7 @@ li { margin: 0.35rem 0; }
 
   <h1>Voice helper</h1>
 
-  <p class="lead">Tap Start listening. Say one short command. The answer comes back in your screen reader's voice.</p>
+  <p class="lead">Tap Start listening. Say one short command. The answer comes back in your screen reader's voice. Ask a question and it answers in its own words.</p>
 
   <p class="controls">
     <button id="talk" type="button" class="big">Start listening</button>
@@ -193,6 +194,16 @@ li { margin: 0.35rem 0; }
   <p id="voiceState">Your screen reader reads the answers. This page stays quiet.</p>
   <p><button id="voiceToggle" type="button" aria-pressed="false">Your screen reader reads the answers - selected. Press to have this page speak them.</button></p>
 
+  <h2>Language</h2>
+  <p class="hint">This sets what Chrome listens for, and what language the answers come back in.</p>
+  <label for="lang">Language for listening and answers</label>
+  <select id="lang">
+    <option value="en-IN">English</option>
+    <option value="te-IN">Telugu</option>
+    <option value="hi-IN">Hindi</option>
+  </select>
+  <p id="langState">English. Say your command in English.</p>
+
   <h2>What was said</h2>
   <p class="hint">The newest answer is at the top. Swipe or use the arrow keys to read back.</p>
   <ol id="log"></ol>
@@ -203,8 +214,9 @@ li { margin: 0.35rem 0; }
     <li>Timer. Say, timer for five minutes. Then say, how long is left. Or, cancel the timer.</li>
     <li>Notes. Say, take a note, then the words to keep. Say, read my notes. Say, delete my notes. Say, undo.</li>
     <li>Open a website. Say, open YouTube. Also Gmail, Google Drive, WhatsApp, Telegram, ChatGPT, Facebook, Instagram, news, NagaTools.</li>
+    <li>Ask a question. Say, what is a solar eclipse. Or, explain photosynthesis. It answers in its own words.</li>
+    <li>Play a song. Say, play old Telugu songs. It opens a YouTube search for that, and the Open it button is below the answer.</li>
     <li>Search the web. Say, search for train timings.</li>
-    <li>Search YouTube. Say, play old Telugu songs on YouTube.</li>
     <li>Weather. Say, weather in Mumbai.</li>
     <li>Sums. Say, 12 times 7. Or, 20 percent of 250.</li>
     <li>Spell a word. Say, spell Mumbai.</li>
@@ -214,9 +226,10 @@ li { margin: 0.35rem 0; }
 
   <h2>Honest limits</h2>
   <ul id="limits">
-    <li>It follows fixed commands. It cannot hold a conversation or answer general questions.</li>
+    <li>Questions go to a free AI service, and the answers can be wrong. Check anything that matters.</li>
+    <li>The AI has a free daily limit. When it runs out, it says so, and the fixed commands keep working.</li>
+    <li>It cannot open apps, send messages or make calls. For a song it opens a YouTube search; you press play.</li>
     <li>It needs an internet connection. Chrome sends your voice to Google to turn it into words.</li>
-    <li>It understands English only.</li>
     <li>Chrome on Android, and Chrome on Windows, are what it is built for.</li>
     <li>The microphone needs your permission once. If Chrome asks, choose Allow.</li>
   </ul>
@@ -571,7 +584,7 @@ li { margin: 0.35rem 0; }
 
     /* about */
     if (/(who are you|what are you|your name|are you real|are you a robot|are you an ai)/.test(text)) {
-      return { speech: 'I am a small voice helper on a web page. I follow fixed commands, so I am not a talking AI. Say help to hear what I can do.' };
+      return { action: 'ai', question: raw };
     }
 
     /* greetings and thanks */
@@ -583,7 +596,8 @@ li { margin: 0.35rem 0; }
     }
 
     return {
-      speech: 'I do not know that one yet. Say help to hear what I can do.'
+      action: 'ai',
+      question: raw
     };
   }
 
@@ -621,6 +635,14 @@ li { margin: 0.35rem 0; }
   var voiceState = el('voiceState');
   var form = el('typed');
   var input = el('cmd');
+  var langSelect = el('lang');
+  var langState = el('langState');
+
+  /* The brain lives in a small Worker. Nothing secret is in this page. */
+  var AI_URL = 'https://kestrel-brain.tirumalanagashiva.workers.dev/';
+  var LANG_LABEL = { 'en-IN': 'English', 'te-IN': 'Telugu', 'hi-IN': 'Hindi' };
+  var chatHistory = [];
+  var asking = false;
 
   var LS_SETTINGS = 'voiceHelper.settings.v1';
   var LS_NOTES = 'voiceHelper.notes.v1';
@@ -636,8 +658,9 @@ li { margin: 0.35rem 0; }
   }
 
   /* The page stays quiet unless the user asks it to speak. One voice at a time. */
-  var settings = readStore(LS_SETTINGS, { pageVoice: false, city: '' });
+  var settings = readStore(LS_SETTINGS, { pageVoice: false, city: '', lang: 'en-IN' });
   if (typeof settings.pageVoice !== 'boolean') { settings.pageVoice = false; }
+  if (!LANG_LABEL[settings.lang]) { settings.lang = 'en-IN'; }
   var notes = readStore(LS_NOTES, []);
   if (!Array.isArray(notes)) { notes = []; }
 
@@ -667,7 +690,7 @@ li { margin: 0.35rem 0; }
   }
   function pickVoice() {
     if (!voices.length) { loadVoices(); }
-    var prefer = ['en-IN', 'en-GB', 'en-US', 'en'];
+    var prefer = [settings.lang || 'en-IN', 'en-IN', 'en-GB', 'en-US', 'en'];
     for (var p = 0; p < prefer.length; p++) {
       for (var i = 0; i < voices.length; i++) {
         var lang = (voices[i].lang || '').toLowerCase();
@@ -677,7 +700,7 @@ li { margin: 0.35rem 0; }
     return voices[0] || null;
   }
 
-  function speak(text, onDone) {
+  function speak(text, onDone, lang) {
     if (text) { lastSpoken = text; }
     if (!text || !settings.pageVoice || !('speechSynthesis' in window)) {
       if (onDone) { onDone(); }
@@ -685,7 +708,7 @@ li { margin: 0.35rem 0; }
     }
     try { window.speechSynthesis.cancel(); } catch (e) {}
     var u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-IN';
+    u.lang = lang || settings.lang || 'en-IN';
     u.rate = 1;
     u.pitch = 1;
     var v = pickVoice();
@@ -836,7 +859,7 @@ li { margin: 0.35rem 0; }
       speak(bad);
       return;
     }
-    rec.lang = 'en-IN';
+    rec.lang = settings.lang || 'en-IN';
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
@@ -977,6 +1000,68 @@ li { margin: 0.35rem 0; }
       });
   }
 
+  /* ---------- the AI answer ---------- */
+
+  function askAI(question) {
+    if (asking) { return; }
+    asking = true;
+    setStatus('Thinking.');
+
+    var done = false;
+    var timerId = null;
+    var ctrl = null;
+    try { if (window.AbortController) { ctrl = new AbortController(); } } catch (e) { ctrl = null; }
+
+    function finish(text, spokenLang) {
+      if (done) { return; }
+      done = true;
+      asking = false;
+      if (timerId) { clearTimeout(timerId); timerId = null; }
+      setStatus(text);
+      addLog(question, text);
+      speak(text, null, spokenLang);
+    }
+
+    var opts = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: question,
+        lang: settings.lang,
+        history: chatHistory.slice(-4)
+      })
+    };
+    if (ctrl) { opts.signal = ctrl.signal; }
+
+    timerId = setTimeout(function () {
+      if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+      finish('The AI is taking too long. Try again in a moment, or say help for what I can do on my own.', 'en-IN');
+    }, 25000);
+
+    fetch(AI_URL, opts)
+      .then(function (r) {
+        return r.json().then(function (d) { return { ok: r.ok, data: d || {} }; });
+      })
+      .then(function (res) {
+        var answer = String((res.data && res.data.answer) || '').trim();
+        if (res.ok && answer) {
+          chatHistory.push({ role: 'user', content: question });
+          chatHistory.push({ role: 'assistant', content: answer });
+          while (chatHistory.length > 8) { chatHistory.shift(); }
+          finish(answer, settings.lang);
+          return;
+        }
+        if (res.data && res.data.limited) {
+          finish('The free AI allowance is used up for today. I can still do time, timers, notes, weather, sums, and opening sites. Say help.', 'en-IN');
+          return;
+        }
+        finish('The AI did not answer that. I can still do time, timers, notes, weather, sums, and opening sites. Say help.', 'en-IN');
+      })
+      .catch(function () {
+        finish('The AI could not be reached. Check the internet, or say help for what I can do on my own.', 'en-IN');
+      });
+  }
+
   /* ---------- the router in action ---------- */
 
   function respond(text) {
@@ -992,6 +1077,10 @@ li { margin: 0.35rem 0; }
     if (r.action === 'stop') {
       stopSpeech();
       stopListening();
+    } else if (r.action === 'ai') {
+      setPendingLink('');
+      askAI(r.question || text);
+      return;
     } else if (r.action === 'setTimer') {
       startTimer(r.seconds);
     } else if (r.action === 'cancelTimer') {
@@ -1030,7 +1119,7 @@ li { margin: 0.35rem 0; }
     setPendingLink(link);
     setStatus(answer);
     addLog(text, answer, link);
-    speak(answer);
+    speak(answer, null, 'en-IN');
   }
 
   /* ---------- controls ---------- */
@@ -1046,6 +1135,21 @@ li { margin: 0.35rem 0; }
     setLive();
     writeStore(LS_SETTINGS, settings);
   }
+
+  function applyLang() {
+    if (!LANG_LABEL[settings.lang]) { settings.lang = 'en-IN'; }
+    langSelect.value = settings.lang;
+    langState.textContent = LANG_LABEL[settings.lang] + '. Say your command in ' + LANG_LABEL[settings.lang] + '.';
+    writeStore(LS_SETTINGS, settings);
+  }
+
+  langSelect.addEventListener('change', function () {
+    settings.lang = langSelect.value;
+    applyLang();
+    var msg = 'Listening in ' + LANG_LABEL[settings.lang] + '.';
+    setStatus(msg);
+    speak(msg, null, 'en-IN');
+  });
 
   talkBtn.addEventListener('click', function () {
     if (listening) { stopListening(); } else { startListening(); }
@@ -1097,6 +1201,7 @@ li { margin: 0.35rem 0; }
   /* ---------- start ---------- */
 
   applyVoiceMode();
+  applyLang();
   if (!window.isSecureContext) {
     setStatus('This page is not on a secure address, so the microphone will not work here.');
   } else if (!SR) {
@@ -1109,3 +1214,4 @@ li { margin: 0.35rem 0; }
 </script>
 </body>
 </html>
+
