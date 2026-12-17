@@ -906,7 +906,11 @@ li { margin: 0.35rem 0; }
     var spoke = false;
     var errored = false;
     var mark = function () { spoke = true; };
-    var noteError = function () { errored = true; };
+    var noteError = function (ev) {
+      var code = (ev && ev.error) || 'unknown';
+      try { window.__lastSpeechError = code; } catch (e) {}
+      if (code !== 'interrupted' && code !== 'canceled') { errored = true; }
+    };
 
     try {
       if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
