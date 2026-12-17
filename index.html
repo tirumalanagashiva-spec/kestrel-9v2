@@ -273,6 +273,15 @@ li { margin: 0.35rem 0; }
     drive: 'https://drive.google.com/',
     'google drive': 'https://drive.google.com/',
     nagatools: 'https://nagatools.net/',
+    'nagatools net': 'https://nagatools.net/',
+    'nagatools dot net': 'https://nagatools.net/',
+    'books nagatools net': 'https://books.nagatools.net/',
+    'books dot nagatools dot net': 'https://books.nagatools.net/',
+    'nagatools books': 'https://books.nagatools.net/',
+    helper: 'https://tirumalanagashiva-spec.github.io/kestrel-9v2/',
+    'helper page': 'https://tirumalanagashiva-spec.github.io/kestrel-9v2/',
+    'my helper': 'https://tirumalanagashiva-spec.github.io/kestrel-9v2/',
+    'my helper page': 'https://tirumalanagashiva-spec.github.io/kestrel-9v2/',
     whatsapp: 'https://web.whatsapp.com/',
     telegram: 'https://web.telegram.org/',
     chatgpt: 'https://chatgpt.com/',
@@ -284,6 +293,11 @@ li { margin: 0.35rem 0; }
   var SITE_NAMES = {
     youtube: 'YouTube', gmail: 'Gmail', 'google mail': 'Gmail', google: 'Google',
     drive: 'Google Drive', 'google drive': 'Google Drive', nagatools: 'NagaTools',
+    'nagatools net': 'NagaTools', 'nagatools dot net': 'NagaTools',
+    'books nagatools net': 'NagaTools books', 'books dot nagatools dot net': 'NagaTools books',
+    'nagatools books': 'NagaTools books',
+    helper: 'My helper page', 'helper page': 'My helper page', 'my helper': 'My helper page',
+    'my helper page': 'My helper page',
     whatsapp: 'WhatsApp', telegram: 'Telegram', chatgpt: 'ChatGPT',
     facebook: 'Facebook', instagram: 'Instagram', news: 'Google News'
   };
@@ -307,6 +321,32 @@ li { margin: 0.35rem 0; }
       .replace(/[.,!?;:"'()\[\]]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  /* Speech recognition writes a web address in several shapes: "nagatools.net",
+     "nagatools net", "nagatools dot net", "nagatools dot net website". Turn a
+     spoken address into a host, and refuse anything that is not clearly one,
+     so a guess never opens the wrong site. */
+  var ENDINGS = /^(com|net|org|in|co|io|info|online|app|dev|me|edu|gov|site|store|shop|blog|xyz|ai|us|uk|co in)$/;
+
+  function spokenDomain(name) {
+    var s = String(name == null ? '' : name).toLowerCase().trim();
+    s = s.replace(/\s+(?:the\s+)?(?:website|site|page|homepage)$/, '').trim();
+    s = s.replace(/\bdot\b|\bpoint\b|\bperiod\b/g, '.');
+    s = s.replace(/\s*\.\s*/g, '.').trim();
+    if (s.indexOf('.') > -1) {
+      s = s.replace(/\s+/g, '');
+    } else {
+      var parts = s.split(' ');
+      if (parts.length === 2 && ENDINGS.test(parts[1])) {
+        s = parts[0] + '.' + parts[1];
+      } else {
+        return '';
+      }
+    }
+    if (s.indexOf('..') > -1 || s.length > 253) { return ''; }
+    if (!/^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*\.[a-z]{2,}$/.test(s)) { return ''; }
+    return s;
   }
 
   function toNum(s) {
@@ -693,8 +733,12 @@ li { margin: 0.35rem 0; }
       var name = openMatch[1].trim().replace(/^(the )/, '');
       var url = SITES[name];
       if (!url && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name)) { url = 'https://' + name + '/'; }
+      if (!url) {
+        var host = spokenDomain(name);
+        if (host) { url = 'https://' + host + '/'; }
+      }
       if (url) {
-        var label = SITE_NAMES[name] || name;
+        var label = SITE_NAMES[name] || (spokenDomain(name) || name);
         return { action: 'openLink', link: url, speech: label + ' is ready. The Open it button is below the answer.' };
       }
       return { speech: 'I do not have a link for ' + name + '. Say, search for ' + name + ', instead.' };
@@ -874,6 +918,10 @@ li { margin: 0.35rem 0; }
     if (!settings.pageVoice) { return; }
     settings.pageVoice = false;
     applyVoiceMode();
+    /* He may have silenced TalkBack, so a written message alone could be
+       silence. Two low tones tell him something went wrong. */
+    beep(300, 220);
+    setTimeout(function () { beep(300, 220); }, 340);
     setStatus('This phone did not speak, so I have switched back to your screen reader. Turn TalkBack back on.');
     addLog('(voice)', 'This phone did not speak, so I have switched back to your screen reader. Turn TalkBack back on.');
   }
@@ -935,11 +983,15 @@ li { margin: 0.35rem 0; }
       primeVoices(function () {
         if (spoke || busyNow()) { return; }
         try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark, noteError)); } catch (e) { errored = true; }
-        setTimeout(function () {
-          if (errored && !spoke && !busyNow()) { speechFailed(); }
-        }, 2500);
       });
     }, 900);
+
+    /* Separate check, so a retry that never happens still ends in a real
+       answer: if the phone reported an error and nothing ever spoke, say so
+       out loud with a tone instead of leaving him in silence. */
+    setTimeout(function () {
+      if (errored && !spoke && !busyNow()) { speechFailed(); }
+    }, 4200);
   }
 
   function stopSpeech() {
