@@ -831,16 +831,64 @@ li { margin: 0.35rem 0; }
     loadVoices();
     try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
   }
-  function pickVoice() {
-    if (!voices.length) { loadVoices(); }
-    var prefer = [settings.lang || 'en-IN', 'en-IN', 'en-GB', 'en-US', 'en'];
-    for (var p = 0; p < prefer.length; p++) {
-      for (var i = 0; i < voices.length; i++) {
-        var lang = (voices[i].lang || '').toLowerCase();
-        if (lang.indexOf(prefer[p].toLowerCase()) === 0) { return voices[i]; }
-      }
-    }
-    return voices[0] || null;
+  function voicesNow() {
+    try { return ('speechSynthesis' in window) ? window.speechSynthesis.getVoices() : []; }
+    catch (e) { return []; }
+  }
+
+  /* Chrome on Android fills the voice list late. Pick a voice that exists, and
+     line the utterance's language up with that voice, because a language with
+     no voice behind it is spoken silently or not at all. */
+  function pickVoiceFor(lang) {
+    var vs = voicesNow();
+    if (!vs.length) { return null; }
+    var want = String(lang || 'en-IN').toLowerCase();
+    var base = want.split('-')[0];
+    var i;
+    for (i = 0; i < vs.length; i++) { if ((vs[i].lang || '').toLowerCase() === want) { return vs[i]; } }
+    for (i = 0; i < vs.length; i++) { if ((vs[i].lang || '').toLowerCase().indexOf(base) === 0) { return vs[i]; } }
+    for (i = 0; i < vs.length; i++) { if ((vs[i].lang || '').toLowerCase().indexOf('en') === 0) { return vs[i]; } }
+    return vs[0];
+  }
+
+  function primeVoices(cb) {
+    if (!('speechSynthesis' in window)) { cb(false); return; }
+    loadVoices();
+    if (voicesNow().length) { cb(true); return; }
+    var done = false;
+    var finish = function (ok) {
+      if (done) { return; }
+      done = true;
+      try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
+      cb(ok);
+    };
+    try {
+      window.speechSynthesis.onvoiceschanged = function () { loadVoices(); finish(voicesNow().length > 0); };
+    } catch (e) {}
+    setTimeout(function () { loadVoices(); finish(voicesNow().length > 0); }, 1600);
+  }
+
+  /* One failure only: fall back to the screen reader, and leave the message
+     where it will be read when he turns TalkBack back on. */
+  function speechFailed() {
+    if (!settings.pageVoice) { return; }
+    settings.pageVoice = false;
+    applyVoiceMode();
+    setStatus('This phone did not speak, so I have switched back to your screen reader. Turn TalkBack back on.');
+    addLog('(voice)', 'This phone did not speak, so I have switched back to your screen reader. Turn TalkBack back on.');
+  }
+
+  function makeUtterance(text, want, onDone, onStart) {
+    var v = pickVoiceFor(want);
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = v ? v.lang : want;
+    if (v) { u.voice = v; }
+    u.rate = 1;
+    u.pitch = 1;
+    u.onstart = function () { if (onStart) { onStart(); } };
+    u.onend = function () { if (onStart) { onStart(); } if (onDone) { onDone(); } };
+    u.onerror = function () { if (onDone) { onDone(); } };
+    return u;
   }
 
   function speak(text, onDone, lang) {
@@ -849,17 +897,38 @@ li { margin: 0.35rem 0; }
       if (onDone) { onDone(); }
       return;
     }
-    try { window.speechSynthesis.cancel(); } catch (e) {}
-    var u = new SpeechSynthesisUtterance(text);
-    u.lang = lang || settings.lang || 'en-IN';
-    u.rate = 1;
-    u.pitch = 1;
-    var v = pickVoice();
-    if (v) { u.voice = v; }
-    u.onend = function () { if (onDone) { onDone(); } };
-    u.onerror = function () { if (onDone) { onDone(); } };
-    try { window.speechSynthesis.speak(u); }
-    catch (e) {}
+    if (listening) { return; }
+
+    var want = lang || settings.lang || 'en-IN';
+    var spoke = false;
+    var mark = function () { spoke = true; };
+
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (e) {}
+
+    var busyNow = function () {
+      try { return window.speechSynthesis.speaking || window.speechSynthesis.pending; }
+      catch (e) { return false; }
+    };
+
+    /* First try, straight away, inside whatever gesture we are in. */
+    try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark)); } catch (e) {}
+
+    /* If nothing started, the voice list was probably still empty. Wait for it,
+       then try once more with a real voice before giving up. */
+    setTimeout(function () {
+      if (spoke || busyNow()) { return; }
+      primeVoices(function () {
+        if (spoke || busyNow()) { return; }
+        try { window.speechSynthesis.speak(makeUtterance(text, want, onDone, mark)); } catch (e) {}
+        setTimeout(function () {
+          if (!spoke && !busyNow()) { speechFailed(); }
+        }, 2200);
+      });
+    }, 900);
   }
 
   function stopSpeech() {
@@ -1535,7 +1604,11 @@ li { margin: 0.35rem 0; }
     settings.pageVoice = !settings.pageVoice;
     if (!settings.pageVoice) { stopSpeech(); }
     applyVoiceMode();
-    if (settings.pageVoice) { speak('This page will speak the answers.'); }
+    if (settings.pageVoice) {
+      loadVoices();
+      speak('This page will speak the answers.', null, 'en-IN');
+      primeVoices(function () {});
+    }
   });
 
   form.addEventListener('submit', function (e) {
