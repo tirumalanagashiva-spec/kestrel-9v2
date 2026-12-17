@@ -205,9 +205,9 @@ li { margin: 0.35rem 0; }
     <li>Open a website. Say, open YouTube. Also Gmail, Google Drive, WhatsApp, Telegram, ChatGPT, Facebook, Instagram, news, NagaTools.</li>
     <li>Search the web. Say, search for train timings.</li>
     <li>Search YouTube. Say, play old Telugu songs on YouTube.</li>
-    <li>Weather. Say, weather in Hyderabad.</li>
+    <li>Weather. Say, weather in Mumbai.</li>
     <li>Sums. Say, 12 times 7. Or, 20 percent of 250.</li>
-    <li>Spell a word. Say, spell Hyderabad.</li>
+    <li>Spell a word. Say, spell Mumbai.</li>
     <li>Repeat the last answer. Say, repeat. To stop the voice, say stop.</li>
     <li>To hear this list again, say help.</li>
   </ul>
@@ -410,7 +410,7 @@ li { margin: 0.35rem 0; }
       'Open a website, for example, open YouTube. ' +
       'Search the web, for example, search for train timings. ' +
       'Search YouTube, for example, play old Telugu songs on YouTube. ' +
-      'Tell the weather, for example, weather in Hyderabad. ' +
+      'Tell the weather, for example, weather in Mumbai. ' +
       'Do simple sums, for example, 12 times 7, or 20 percent of 250. ' +
       'Spell a word. Repeat what I said. Or say stop.';
   }
@@ -939,7 +939,7 @@ li { margin: 0.35rem 0; }
 
   function weather(city) {
     if (!city) {
-      var ask = 'Which city? Say, weather in Hyderabad.';
+      var ask = 'Which city? Say, weather in Mumbai.';
       setStatus(ask);
       speak(ask);
       addLog('weather', ask);
