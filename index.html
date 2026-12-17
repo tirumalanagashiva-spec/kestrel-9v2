@@ -214,6 +214,7 @@ li { margin: 0.35rem 0; }
     <li>Timer. Say, timer for five minutes. Then say, how long is left. Or, cancel the timer.</li>
     <li>Notes. Say, take a note, then the words to keep. Say, read my notes. Say, delete my notes. Say, undo.</li>
     <li>Open a website. Say, open YouTube. Also Gmail, Google Drive, WhatsApp, Telegram, ChatGPT, Facebook, Instagram, news, NagaTools.</li>
+    <li>Reminders. Say, remind me at 5 to call mother. Or, remind me tomorrow at 7 for the exam. It comes to your Telegram, even with the page closed. Say, what are my reminders. Or, cancel my reminders.</li>
     <li>Morning briefing. Say, morning briefing. It reads the time, the date, the weather in your city, and two headlines in one go. Tell it your city once: say, my city is Hyderabad.</li>
     <li>Headlines on their own. Say, what is the news.</li>
     <li>Ask a question. Say, what is a solar eclipse. Or, explain photosynthesis. It answers in its own words.</li>
@@ -422,6 +423,8 @@ li { margin: 0.35rem 0; }
     return 'Here is what I can do. Tell the time, or the date. ' +
       'Set a timer, for example, timer for five minutes. ' +
       'Save a note, read my notes, delete my notes, or say undo. ' +
+      'Set a reminder: say, remind me at 5 to call mother, and it comes to your Telegram. ' +
+      'Read them back: say, what are my reminders. Or say, cancel my reminders. ' +
       'Give you a morning briefing: the time, the date, the weather and two headlines. ' +
       'Read the headlines: say, what is the news. ' +
       'Open a website, for example, open YouTube. ' +
@@ -437,6 +440,89 @@ li { margin: 0.35rem 0; }
      state: { notes: [], city: '', timerSeconds: number|null }
      action: none | stop | setTimer | timerStatus | addNote | readNotes |
              clearNotes | undoNotes | setCity | weather | openLink */
+  function spokenWhen(d) {
+    var now = new Date();
+    var d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var dd = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var diff = Math.round((dd - d0) / 86400000);
+    var dayWord;
+    if (diff === 0) { dayWord = 'today'; }
+    else if (diff === 1) { dayWord = 'tomorrow'; }
+    else if (diff === -1) { dayWord = 'yesterday'; }
+    else { dayWord = 'on ' + new Intl.DateTimeFormat('en-IN', { weekday: 'long' }).format(d); }
+    var h = d.getHours();
+    var h12 = h % 12;
+    if (h12 === 0) { h12 = 12; }
+    var mm = d.getMinutes();
+    var part = h < 12 ? 'in the morning' : (h < 17 ? 'in the afternoon' : 'in the evening');
+    return dayWord + ' at ' + h12 + (mm ? ':' + (mm < 10 ? '0' + mm : mm) : '') + ' ' + part;
+  }
+
+  /* "remind me at 5 to call mother", "remind me tomorrow at 7 for the exam",
+     "remind me in 20 minutes to take the tablet". Pure: takes the time now. */
+  function parseReminder(raw, nowMs) {
+    var t = norm(raw).replace(/^please /, '');
+    var m = t.match(/^(?:remind me|reminder|set a reminder|set reminder|wake me)\s+(.*)$/);
+    if (!m) { return null; }
+    var body = m[1].trim();
+    if (!body) { return null; }
+
+    var now = new Date(nowMs);
+    var dayOffset = null;
+    var meridiem = '';
+
+    if (/\btomorrow\b/.test(body)) { dayOffset = 1; body = body.replace(/\btomorrow\b/, ' '); }
+    else if (/\btoday\b/.test(body)) { dayOffset = 0; body = body.replace(/\btoday\b/, ' '); }
+    else if (/\btonight\b/.test(body)) { dayOffset = 0; meridiem = 'pm'; body = body.replace(/\btonight\b/, ' '); }
+    body = body.replace(/\s+/g, ' ').trim();
+
+    var rel = body.match(/\bin\s+(\d+|[a-z]+)\s*(minutes?|mins?|hours?|hrs?)\b/);
+    if (rel) {
+      var n = toNum(rel[1]);
+      if (n == null || n <= 0) { return null; }
+      var unit = /^h/.test(rel[2]) ? 3600000 : 60000;
+      var atRel = nowMs + n * unit;
+      var textRel = body.replace(rel[0], ' ').replace(/^\s*(?:to|for|that|about)\s+/, '').replace(/\s+/g, ' ').trim();
+      return { at: atRel, text: textRel || 'reminder', spokenAt: spokenWhen(new Date(atRel)) };
+    }
+
+    var atm = body.match(/\bat\s+(\d{1,2})(?:[:.\s](\d{2}))?\s*(am|pm|a m|p m)?\b/);
+    if (!atm) { return null; }
+    var hour = parseInt(atm[1], 10);
+    var min = atm[2] && /^\d+$/.test(atm[2]) ? parseInt(atm[2], 10) : 0;
+    if (meridiem === '') { meridiem = (atm[3] || '').replace(/\s/g, ''); }
+    if (!(hour >= 0 && hour <= 23) || !(min >= 0 && min <= 59)) { return null; }
+    var textAt = body.replace(atm[0], ' ').replace(/^\s*(?:to|for|that|about)\s+/, '').replace(/\s+/g, ' ').trim();
+
+    var base = new Date(nowMs);
+    if (meridiem === 'pm' && hour < 12) { hour += 12; }
+    if (meridiem === 'am' && hour === 12) { hour = 0; }
+
+    if (!meridiem) {
+      var starts = dayOffset === null ? [0, 1] : [dayOffset];
+      var cands = [];
+      for (var si = 0; si < starts.length; si++) {
+        for (var k = 0; k < 2; k++) {
+          var h = hour + k * 12;
+          if (h > 23) { continue; }
+          cands.push(new Date(base.getFullYear(), base.getMonth(), base.getDate() + starts[si], h, min, 0, 0));
+        }
+      }
+      cands.sort(function (a, b) { return a - b; });
+      var pick = null;
+      for (var ci = 0; ci < cands.length; ci++) {
+        if (cands[ci].getTime() > nowMs + 30000) { pick = cands[ci]; break; }
+      }
+      if (!pick) { return null; }
+      return { at: pick.getTime(), text: textAt || 'reminder', spokenAt: spokenWhen(pick) };
+    }
+
+    var day = dayOffset === null ? 0 : dayOffset;
+    var dd = new Date(base.getFullYear(), base.getMonth(), base.getDate() + day, hour, min, 0, 0);
+    if (dayOffset === null && dd.getTime() <= nowMs + 30000) { dd = new Date(dd.getTime() + 86400000); }
+    return { at: dd.getTime(), text: textAt || 'reminder', spokenAt: spokenWhen(dd) };
+  }
+
   function handle(raw, state) {
     state = state || {};
     var notes = Array.isArray(state.notes) ? state.notes : [];
@@ -454,6 +540,19 @@ li { margin: 0.35rem 0; }
     /* cancel the timer */
     if (/^(cancel|stop|clear|delete|remove) (the |my )?(timer|alarm|countdown)$/.test(text)) {
       return { action: 'cancelTimer', speech: 'Timer cancelled.' };
+    }
+
+    /* reminders */
+    var rem = parseReminder(raw, (state && state.now) ? state.now : Date.now());
+    if (rem) { return { action: 'remind', at: rem.at, text: rem.text, spokenAt: rem.spokenAt }; }
+    if (/(cancel|delete|clear|remove)\b.*\breminders?\b/.test(text)) {
+      return { action: 'clearReminders' };
+    }
+    if (/(what are my reminders|my reminders|list my reminders|read my reminders|any reminders)/.test(text)) {
+      return { action: 'listReminders' };
+    }
+    if (/^(remind me|reminder)\b/.test(text)) {
+      return { speech: 'I did not get the time. Say, remind me at 5 to call mother. Or, remind me in 20 minutes to take the tablet.' };
     }
 
     /* delete notes */
@@ -624,6 +723,8 @@ li { margin: 0.35rem 0; }
 
   return {
     handle: handle,
+    parseReminder: parseReminder,
+    spokenWhen: spokenWhen,
     norm: norm,
     parseDuration: parseDuration,
     fmtDuration: fmtDuration,
@@ -1126,6 +1227,82 @@ li { margin: 0.35rem 0; }
     });
   }
 
+  /* ---------- reminders ---------- */
+
+  function workerPost(payload) {
+    return fetch(AI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      if (!r.ok) { throw new Error('worker ' + r.status); }
+      return r.json();
+    });
+  }
+
+  function saveReminder(at, text, spokenAt) {
+    setStatus('Saving the reminder.');
+    workerPost({ addReminder: { at: at, text: text, lang: settings.lang } })
+      .then(function () {
+        var msg = 'Reminder set for ' + spokenAt + ', to ' + text + '. It will arrive in your Telegram.';
+        setStatus(msg);
+        addLog('remind me', msg);
+        speak(msg, null, 'en-IN');
+      })
+      .catch(function () {
+        var msg = 'I could not save that reminder. Check the internet, then say it again.';
+        setStatus(msg);
+        addLog('remind me', msg);
+        speak(msg, null, 'en-IN');
+      });
+  }
+
+  function readReminders() {
+    setStatus('Checking your reminders.');
+    workerPost({ listReminders: true })
+      .then(function (d) {
+        var list = (d && d.reminders) || [];
+        var msg;
+        if (!list.length) {
+          msg = 'You have no reminders.';
+        } else {
+          var parts = ['You have ' + list.length + ' ' + (list.length === 1 ? 'reminder' : 'reminders') + '.'];
+          for (var i = 0; i < list.length && i < 6; i++) {
+            parts.push(R.spokenWhen(new Date(list[i].at)) + ', ' + list[i].text + '.');
+          }
+          if (list.length > 6) { parts.push('And ' + (list.length - 6) + ' more.'); }
+          msg = parts.join(' ');
+        }
+        setStatus(msg);
+        addLog('my reminders', msg);
+        speak(msg, null, 'en-IN');
+      })
+      .catch(function () {
+        var msg = 'I could not read your reminders. Check the internet.';
+        setStatus(msg);
+        addLog('my reminders', msg);
+        speak(msg, null, 'en-IN');
+      });
+  }
+
+  function clearReminders() {
+    setStatus('Deleting your reminders.');
+    workerPost({ clearReminders: true })
+      .then(function (d) {
+        var n = (d && d.cleared) || 0;
+        var msg = n ? 'Deleted ' + n + ' ' + (n === 1 ? 'reminder' : 'reminders') + '.' : 'You had no reminders.';
+        setStatus(msg);
+        addLog('cancel my reminders', msg);
+        speak(msg, null, 'en-IN');
+      })
+      .catch(function () {
+        var msg = 'I could not delete your reminders. Check the internet.';
+        setStatus(msg);
+        addLog('cancel my reminders', msg);
+        speak(msg, null, 'en-IN');
+      });
+  }
+
   /* ---------- the AI answer ---------- */
 
   function tellWorker(payload) {
@@ -1216,6 +1393,18 @@ li { margin: 0.35rem 0; }
     } else if (r.action === 'ai') {
       setPendingLink('');
       askAI(r.question || text);
+      return;
+    } else if (r.action === 'remind') {
+      setPendingLink('');
+      saveReminder(r.at, r.text, r.spokenAt);
+      return;
+    } else if (r.action === 'listReminders') {
+      setPendingLink('');
+      readReminders();
+      return;
+    } else if (r.action === 'clearReminders') {
+      setPendingLink('');
+      clearReminders();
       return;
     } else if (r.action === 'briefing') {
       setPendingLink('');
