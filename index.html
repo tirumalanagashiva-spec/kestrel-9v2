@@ -194,6 +194,10 @@ li { margin: 0.35rem 0; }
   <p id="voiceState">Your screen reader reads the answers. This page stays quiet.</p>
   <p><button id="voiceToggle" type="button" aria-pressed="false">Your screen reader reads the answers - selected. Press to have this page speak them.</button></p>
 
+  <h2>Wake word</h2>
+  <p id="wakeState">Off. It listens for "hey helper" only while you turn it on and this page is in front.</p>
+  <p><button id="wakeToggle" type="button" aria-pressed="false">Wake word: off. Press to listen for "hey helper".</button></p>
+
   <h2>Language</h2>
   <p class="hint">This sets what Chrome listens for, and what language the answers come back in.</p>
   <label for="lang">Language for listening and answers</label>
@@ -232,6 +236,8 @@ li { margin: 0.35rem 0; }
     <li>Questions go to a free AI service, and the answers can be wrong. Check anything that matters.</li>
     <li>The AI has a free daily limit. When it runs out, it says so, and the fixed commands keep working.</li>
     <li>It cannot open apps, send messages or make calls. For a song it opens a YouTube search; you press play.</li>
+    <li>The wake word is best effort. Android stops pages listening in the background, so it only hears you while this page is in front. It turns itself off after ten minutes.</li>
+    <li>Timers and notes are kept on this phone, in this browser. Clearing Chrome's site data deletes them. Reminders live on the server and arrive in Telegram.</li>
     <li>It needs an internet connection. Chrome sends your voice to Google to turn it into words.</li>
     <li>Chrome on Android, and Chrome on Windows, are what it is built for.</li>
     <li>The microphone needs your permission once. If Chrome asks, choose Allow.</li>
@@ -759,6 +765,8 @@ li { margin: 0.35rem 0; }
   var input = el('cmd');
   var langSelect = el('lang');
   var langState = el('langState');
+  var wakeToggle = el('wakeToggle');
+  var wakeState = el('wakeState');
 
   /* The brain lives in a small Worker. Nothing secret is in this page. */
   var AI_URL = 'https://kestrel-brain.tirumalanagashiva.workers.dev/';
@@ -768,6 +776,7 @@ li { margin: 0.35rem 0; }
 
   var LS_SETTINGS = 'voiceHelper.settings.v1';
   var LS_NOTES = 'voiceHelper.notes.v1';
+  var LS_TIMER = 'voiceHelper.timer.v1';
 
   function readStore(key, fallback) {
     try {
@@ -963,6 +972,7 @@ li { margin: 0.35rem 0; }
   }
 
   function startListening() {
+    if (wakeOn) { stopWake(''); }
     if (!SR) {
       var none = 'This browser cannot listen. Use Chrome, or type your command below.';
       setStatus(none);
@@ -1054,16 +1064,19 @@ li { margin: 0.35rem 0; }
     clearTimer();
     timer = { end: Date.now() + seconds * 1000, seconds: seconds, id: null };
     timer.id = setTimeout(fireTimer, seconds * 1000);
+    writeStore(LS_TIMER, { end: timer.end, seconds: seconds });
   }
 
   function clearTimer() {
     if (timer && timer.id) { clearTimeout(timer.id); }
     timer = null;
+    writeStore(LS_TIMER, null);
   }
 
   function fireTimer() {
     var label = timer ? R.fmtDuration(timer.seconds) : '';
     timer = null;
+    writeStore(LS_TIMER, null);
     var msg = label ? 'Your ' + label + ' timer is done.' : 'Your timer is done.';
     setStatus(msg);
     addLog('(timer)', msg);
@@ -1540,14 +1553,128 @@ li { margin: 0.35rem 0; }
 
   /* ---------- start ---------- */
 
+  /* ---------- what survived the page being closed ---------- */
+
+  function restoreState() {
+    var bits = [];
+    var saved = readStore(LS_TIMER, null);
+    if (saved && saved.end && saved.seconds) {
+      if (saved.end <= Date.now()) {
+        bits.push('Your ' + R.fmtDuration(saved.seconds) + ' timer finished while the page was closed.');
+        writeStore(LS_TIMER, null);
+      } else {
+        timer = { end: saved.end, seconds: saved.seconds, id: null };
+        timer.id = setTimeout(fireTimer, saved.end - Date.now());
+        bits.push('Your ' + R.fmtDuration(saved.seconds) + ' timer still has ' +
+          R.fmtDuration(Math.max(0, Math.round((saved.end - Date.now()) / 1000))) + ' left.');
+      }
+    }
+    if (notes.length) {
+      bits.push('You have ' + notes.length + ' ' + (notes.length === 1 ? 'note' : 'notes') + ' saved. Say, read my notes.');
+    }
+    return bits.join(' ');
+  }
+
+  /* ---------- wake word ---------- */
+  /* Best effort. Android suspends background listening, so this only hears him
+     while the page is in front. It stops itself after ten minutes, and when the
+     page goes to the background, so it cannot sit on the microphone. */
+
+  var wakeOn = false;
+  var wakeRec = null;
+  var wakeTimer = null;
+
+  function setWakeLabel() {
+    wakeToggle.setAttribute('aria-pressed', wakeOn ? 'true' : 'false');
+    wakeToggle.textContent = wakeOn
+      ? 'Wake word: on. Listening for "hey helper". Press to stop.'
+      : 'Wake word: off. Press to listen for "hey helper".';
+    wakeState.textContent = wakeOn
+      ? 'On. Say "hey helper", then your command. It stops after ten minutes, or when you leave the page.'
+      : 'Off. It listens for "hey helper" only while you turn it on and this page is in front.';
+  }
+
+  function stopWake(message) {
+    if (!wakeOn) { return; }
+    wakeOn = false;
+    if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+    if (wakeRec) {
+      try { wakeRec.onend = null; wakeRec.stop(); } catch (e) {}
+      wakeRec = null;
+    }
+    setWakeLabel();
+    if (message) {
+      setStatus(message);
+      speak(message, null, 'en-IN');
+    }
+  }
+
+  function wakeLoop() {
+    if (!wakeOn) { return; }
+    try { wakeRec = new SR(); }
+    catch (e) { stopWake('The wake word is not available in this browser.'); return; }
+    wakeRec.lang = settings.lang || 'en-IN';
+    wakeRec.continuous = true;
+    wakeRec.interimResults = true;
+    wakeRec.maxAlternatives = 1;
+    wakeRec.onresult = function (ev) {
+      var said = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) { said += ' ' + ev.results[i][0].transcript; }
+      if (/(hey |ok |hello )?(helper|naga ?tools|naga)\b/i.test(said)) {
+        var r = wakeRec;
+        wakeOn = false;
+        if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+        if (r) { try { r.onend = null; r.stop(); } catch (e) {} }
+        wakeRec = null;
+        setWakeLabel();
+        beep(880, 80);
+        setTimeout(function () { startListening(); }, 300);
+      }
+    };
+    wakeRec.onerror = function () {};
+    wakeRec.onend = function () {
+      if (!wakeOn) { return; }
+      setTimeout(function () { if (wakeOn) { wakeLoop(); } }, 500);
+    };
+    try { wakeRec.start(); } catch (e) {}
+  }
+
+  wakeToggle.addEventListener('click', function () {
+    if (wakeOn) { stopWake('Wake word off.'); return; }
+    if (!SR) {
+      var no = 'This browser cannot listen, so the wake word will not work. Use Chrome.';
+      setStatus(no);
+      speak(no, null, 'en-IN');
+      return;
+    }
+    wakeOn = true;
+    setWakeLabel();
+    var msg = 'Wake word on. Say, hey helper, then your command. It stops after ten minutes, or when you leave the page.';
+    setStatus(msg);
+    speak(msg, null, 'en-IN');
+    wakeLoop();
+    wakeTimer = setTimeout(function () { stopWake('Wake word off after ten minutes.'); }, 600000);
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && wakeOn) { stopWake('Wake word off while the page is in the background.'); }
+  });
+
   applyVoiceMode();
   applyLang();
+  setWakeLabel();
   if (!window.isSecureContext) {
     setStatus('This page is not on a secure address, so the microphone will not work here.');
   } else if (!SR) {
     setStatus('This browser cannot listen. Use Chrome, or type your command below.');
   } else {
     setStatus('Ready. Tap Start listening, then say your command.');
+  }
+
+  var restored = restoreState();
+  if (restored) {
+    setStatus((statusEl.textContent || '') + ' ' + restored);
+    addLog('(reopened)', restored);
   }
 })();
 
